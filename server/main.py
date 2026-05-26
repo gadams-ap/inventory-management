@@ -2,7 +2,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
 from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restocking_orders
+import uuid
+from datetime import datetime, timedelta
+import mock_data
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -303,6 +306,52 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+class RestockingOrderItem(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+
+class RestockingOrder(BaseModel):
+    id: str
+    order_number: str
+    submitted_at: str
+    estimated_delivery: str
+    items: List[RestockingOrderItem]
+    total_cost: float
+    status: str
+
+class CreateRestockingOrderRequest(BaseModel):
+    items: List[RestockingOrderItem]
+
+@app.get("/api/restocking-orders", response_model=List[RestockingOrder])
+def get_restocking_orders():
+    """Get all submitted restocking orders"""
+    return mock_data.restocking_orders
+
+@app.post("/api/restocking-orders", response_model=RestockingOrder)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a new restocking order"""
+    if not request.items:
+        raise HTTPException(status_code=400, detail="Order must contain at least one item")
+
+    now = datetime.utcnow()
+    estimated_delivery = now + timedelta(days=14)
+    order_number = f"RST-{now.year}-{str(len(mock_data.restocking_orders) + 1).zfill(4)}"
+
+    order = {
+        "id": str(uuid.uuid4())[:8],
+        "order_number": order_number,
+        "submitted_at": now.isoformat(),
+        "estimated_delivery": estimated_delivery.isoformat(),
+        "items": [item.model_dump() for item in request.items],
+        "total_cost": round(sum(item.line_total for item in request.items), 2),
+        "status": "Submitted",
+    }
+    mock_data.restocking_orders.append(order)
+    return order
 
 if __name__ == "__main__":
     import uvicorn
